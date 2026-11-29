@@ -9,7 +9,11 @@ Multilingual automatic speech recognition on Qualcomm NPU.
 
 Based on [Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B).
 
-**Demo recording:** reserved for a post-release recording.
+**Demo recording**
+
+https://github.com/user-attachments/assets/03b223fb-b79f-4267-b30e-be316cbe4794
+
+On-device multilingual walkthrough on QCS8625 (32 seconds). Previews and transcribes English, Chinese, Japanese, and French speech clips with automatic language detection.
 
 ## 1. Install
 
