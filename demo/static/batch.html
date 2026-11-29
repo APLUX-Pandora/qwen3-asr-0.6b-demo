@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Batch · Qwen3-ASR-0.6B · Pandora</title>
+<link rel="icon" href="/static/pandora-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="batch-page"><main class="batch">
+<header>
+  <h1>Qwen3-ASR-0.6B</h1>
+  <nav class="mode-switch" aria-label="Demo mode">
+    <a href="/">Live</a>
+    <a href="/multilingual">Multilingual</a>
+    <a href="/batch" aria-current="page">Batch</a>
+  </nav>
+  <div class="brand"><img class="logo" src="/static/logo.png" alt="APLUX"><span class="divider"></span><img class="mark" src="/static/pandora-mark.svg" alt=""><b>Pandora</b></div>
+</header>
+<p class="intro">Submit up to 8 audio clips (≤ 20 s each) in one request and receive all transcripts in order. Clips run <strong>sequentially</strong> in a single session (convenience API; does not increase throughput).</p>
+<div class="batch-layout">
+  <section class="card batch-setup" aria-labelledby="batch-title">
+    <h2 id="batch-title">Batch input</h2>
+    <div class="batch-sample">
+      <h3>Built-in sample · Beyond the README (15 s)</h3>
+      <audio id="sample" aria-label="FOSDEM speech sample" controls preload="metadata"></audio>
+      <p class="credit" id="sample-credit"></p>
+      <p class="warning" id="sample-error" role="status" hidden></p>
+    </div>
+    <form id="batch-form">
+      <div class="batch-files-row">
+        <label class="file-button" for="batch-files">Add audio files (up to 8)<input id="batch-files" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a" multiple></label>
+        <button id="clear-files" type="button" hidden>Use built-in sample</button>
+      </div>
+      <ul id="file-list" class="file-list" hidden></ul>
+      <div class="batch-inline-controls">
+        <div id="count-row">
+          <label for="stream-count">Sample copies <small>1–8</small></label>
+          <input id="stream-count" name="count" type="number" min="1" max="8" step="1" value="4" required>
+        </div>
+        <label class="batch-lang-label" for="batch-language">Language
+          <select id="batch-language"><option value="">Auto-detect per clip</option></select>
+        </label>
+      </div>
+      <div class="actions">
+        <button id="start-all" class="primary" type="submit">Start all</button>
+      </div>
+    </form>
+    <p class="batch-status state" id="batch-status" role="status">Ready</p>
+  </section>
+  <section class="card batch-output" aria-labelledby="batch-results-title">
+    <div class="heading">
+      <h2 id="batch-results-title">Results</h2>
+    </div>
+    <div class="metrics batch-metrics" id="batch-metrics" hidden>
+      <div class="metric"><small>Model inference time</small><strong id="sdk-time"></strong></div>
+      <div class="metric"><small>Inference RTF (model)</small><strong id="throughput-rtf"></strong></div>
+      <div class="metric"><small>Per-clip waiting RTF</small><strong id="waiting-rtf"></strong></div>
+    </div>
+    <p class="credit" id="rtf-note" hidden>Model inference time measures pure on-device <code>transcribe_batch</code> execution (sequential across clips, excluding client decoding and HTTP). Inference RTF divides model inference time by combined clip duration.</p>
+    <p class="empty" id="batch-empty">Start a batch to see the transcriptions.</p>
+    <ol class="batch-results" id="batch-results"></ol>
+  </section>
+</div>
+<p class="footer">Qwen3-ASR-0.6B · Sequential multi-clip batch API · Up to 8 clips</p>
+</main>
+<template id="batch-result-template">
+  <li class="batch-result">
+    <div class="heading"><h3></h3><span class="pill"></span></div>
+    <p class="batch-text"></p>
+    <p class="state batch-wait"></p>
+  </li>
+</template>
+<script src="/static/pcm-worklet.js"></script>
+<script src="/static/batch.js" defer></script>
+</body>
+</html>

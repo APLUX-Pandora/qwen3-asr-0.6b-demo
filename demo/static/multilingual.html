@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Multilingual · Qwen3-ASR-0.6B · Pandora</title>
+<link rel="icon" href="/static/pandora-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="multi-page"><main class="single-screen">
+<header>
+  <h1>Qwen3-ASR-0.6B</h1>
+  <nav class="mode-switch" aria-label="Demo mode">
+    <a href="/">Live</a>
+    <a href="/multilingual" aria-current="page">Multilingual</a>
+    <a href="/batch">Batch</a>
+  </nav>
+  <div class="brand"><img class="logo" src="/static/logo.png" alt="APLUX"><span class="divider"></span><img class="mark" src="/static/pandora-mark.svg" alt=""><b>Pandora</b></div>
+</header>
+<p class="intro">Pick a built-in speech clip or upload your own audio (up to 20 s) to preview. Click Transcribe to run single-clip multilingual recognition on NPU.</p>
+<div class="layout multi-layout">
+  <section class="card multi-setup" aria-labelledby="multi-title">
+    <div class="heading">
+      <h2 id="multi-title">Audio input</h2>
+      <label class="file-button" for="multi-file">Upload audio (≤ 20 s)<input id="multi-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a"></label>
+    </div>
+    <div class="sample-pills" id="sample-pills" role="group" aria-label="Built-in language samples"></div>
+    <div class="multi-player-box">
+      <div class="multi-clip-head">
+        <strong id="clip-title">Select a language sample or upload audio</strong>
+        <span id="clip-duration" class="pill">—</span>
+      </div>
+      <audio id="multi-audio" controls preload="metadata" aria-label="Selected audio preview"></audio>
+      <p id="clip-credit" class="credit"></p>
+    </div>
+    <div class="controls-row">
+      <label class="media-select language-select" for="multi-language">Language
+        <select id="multi-language">
+          <option value="">Auto (detect language)</option>
+          <option value="Chinese">Chinese</option>
+          <option value="English">English</option>
+          <option value="Japanese">Japanese</option>
+          <option value="Korean">Korean</option>
+          <option value="French">French</option>
+          <option value="German">German</option>
+          <option value="Spanish">Spanish</option>
+        </select>
+      </label>
+    </div>
+    <div class="actions">
+      <button id="multi-transcribe" class="primary" disabled>Transcribe</button>
+      <button id="multi-reset">Reset</button>
+    </div>
+    <p class="state" id="multi-status" role="status" aria-live="polite">Loading built-in language samples…</p>
+  </section>
+  <section class="card multi-output" aria-labelledby="multi-result-title">
+    <div class="heading">
+      <h2 id="multi-result-title">Result</h2>
+      <div class="actions">
+        <span id="detected-lang" class="pill" hidden></span>
+        <button id="multi-copy" disabled>Copy</button>
+      </div>
+    </div>
+    <div class="metrics multi-metrics">
+      <div class="metric"><small>Detected language</small><strong id="metric-lang">—</strong></div>
+      <div class="metric"><small>Inference time (model)</small><strong id="metric-infer">—</strong></div>
+      <div class="metric"><small>Inference RTF (model)</small><strong id="metric-rtf">—</strong></div>
+    </div>
+    <div id="multi-result" class="transcript multi-transcript">
+      <div class="empty">Select a sample or upload audio, then click Transcribe.</div>
+    </div>
+    <p class="credit" id="multi-note">Inference time and Inference RTF measure pure on-device model execution (excluding audio decoding and HTTP).</p>
+  </section>
+</div>
+<p class="footer">Qwen3-ASR-0.6B · Single-clip multilingual ASR · Up to 20 s per clip</p>
+</main>
+<script src="/static/pcm-worklet.js"></script>
+<script src="/static/multilingual.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live · Qwen3-ASR-0.6B · Pandora</title>
+<link rel="icon" href="/static/pandora-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body><main>
+<header>
+  <h1>Qwen3-ASR-0.6B</h1>
+  <nav class="mode-switch" aria-label="Demo mode">
+    <a href="/" aria-current="page">Live</a>
+    <a href="/multilingual">Multilingual</a>
+    <a href="/batch">Batch</a>
+  </nav>
+  <button id="help-open">Help</button>
+  <span id="language-badge" class="pill" title="Active recognition language">Language: Auto</span>
+  <div class="brand"><img class="logo" src="/static/logo.png" alt="APLUX"><span class="divider"></span><img class="mark" src="/static/pandora-mark.svg" alt=""><b>Pandora</b></div>
+</header>
+<p class="intro">Preview built-in videos or local audio/video freely, or choose Microphone. Click Transcribe to start live recognition; Pause stops playback and transcription together.</p>
+<div class="layout">
+<section class="card" aria-label="Media and transcription settings">
+  <div class="media-actions">
+    <p id="media-title" class="media-title" title="Beyond the README · FOSDEM 2025">Beyond the README · FOSDEM 2025</p>
+    <button id="demo" data-src="/media/fosdem_beyond_readme_10min.mp4">Built-in</button>
+    <label class="file-button" for="file">Open file<input id="file" type="file" accept="audio/*,video/*,.mkv,.m4a,.flac,.opus"></label>
+    <button id="microphone" aria-pressed="false">Microphone</button>
+  </div>
+  <div class="controls-row">
+    <label id="sample-picker" class="media-select" for="sample">Video<select id="sample" disabled><option value="en_fosdem">English · Beyond the README</option></select></label>
+    <label class="media-select language-select" for="language">Language<select id="language"><option value="">Auto (lock after 1st segment)</option></select></label>
+  </div>
+  <video id="player" controls playsinline preload="metadata" poster="/static/fosdem-poster.jpg"></video>
+  <div id="audio-media" class="media-placeholder" hidden>
+    <span class="media-icon" aria-hidden="true">♫</span>
+    <audio id="audio-player" controls preload="metadata" aria-label="Selected audio preview"></audio>
+  </div>
+  <div id="mic-media" class="media-placeholder" hidden>
+    <p>Click Transcribe to start microphone capture. Use Pause, Resume, Stop, or Reset to control capture.</p>
+  </div>
+  <p id="sample-credit" class="credit">Lorna Mitchell · FOSDEM 2025 · 10-minute excerpt · <a href="https://archive.fosdem.org/2025/schedule/event/fosdem-2025-5235-beyond-the-readme-crafting-a-better-developer-experience-for-open-source-projects/" target="_blank" rel="noopener">Source</a> · <a href="https://creativecommons.org/licenses/by/2.0/be/deed.en" target="_blank" rel="noopener">CC BY 2.0 BE</a> · Trimmed &amp; transcoded</p>
+  <fieldset id="timing" class="timing" aria-describedby="timing-help">
+    <label for="initial">First preview (s)<input id="initial" type="number" min="0.32" max="8" step="any" value="1.0" required></label>
+    <label for="refresh">Refresh interval (s)<input id="refresh" type="number" min="0.32" max="8" step="any" value="1.0" required></label>
+  </fieldset>
+  <p id="timing-help" class="timing-help">CPU Silero VAD skips silence. Segments commit at pauses or 8 s. Auto mode locks language after the first confirmed segment.</p>
+  <div class="actions">
+    <button id="start" class="primary" disabled>Transcribe</button>
+    <button id="pause" disabled>Pause</button>
+    <button id="stop" disabled>Stop</button>
+    <button id="reset">Reset</button>
+    <button id="reload" hidden>Reload model</button>
+  </div>
+  <div class="state" id="status" role="status" aria-live="polite">Loading built-in video…</div>
+  <div class="metrics">
+    <div class="metric"><small>Media position</small><strong id="position">00:00</strong></div>
+    <div class="metric"><small>First text</small><strong id="first">—</strong></div>
+    <div class="metric"><small>Processing backlog</small><strong id="lag">0.0 s</strong></div>
+    <div class="metric"><small>Speech probability</small><strong id="vad">—</strong></div>
+    <div class="metric"><small>Inference time (model)</small><strong id="infer-ms">—</strong></div>
+    <div class="metric"><small>Inference RTF (model)</small><strong id="rtf">—</strong></div>
+  </div>
+</section>
+<section class="card">
+  <div class="heading"><h2>Transcript</h2><div class="actions"><button id="copy">Copy</button><button id="export">Export</button></div></div>
+  <div id="transcript" class="transcript"><div class="empty">Play to preview, then click Transcribe to start live recognition.</div></div>
+</section>
+</div>
+<p class="footer">Qwen3-ASR-0.6B · On-device NPU inference · CPU Silero VAD gating</p>
+</main>
+<dialog id="help"><div class="heading"><h2>Live transcription</h2><button id="help-close">Close</button></div>
+<p>Playing a built-in video or local audio/video file is preview only and does not start transcription. Click <strong>Transcribe</strong> to start live transcription from the current playback position.</p>
+<p>Click <strong>Pause</strong> to pause both playback and transcription together and confirm received speech. Click <strong>Resume</strong> to continue transcribing from the current position. Seeking during transcription restarts from the new position. Click <strong>Stop</strong> to end the session, or <strong>Reset</strong> to clear the transcript and return to the start.</p>
+<p>In <strong>Microphone</strong> mode, use <strong>Transcribe</strong>, <strong>Pause</strong>, <strong>Resume</strong>, <strong>Stop</strong>, and <strong>Reset</strong> to control live capture (requires HTTPS or <code>localhost</code>).</p>
+<p>CPU Silero VAD filters out silence so idle frames are never sent to the NPU. Preview text refreshes roughly every second and commits at speech pauses or 8 seconds. In Auto language mode, the detected language is locked after the first confirmed segment; you can also choose a language manually before starting.</p>
+<p>Inference time and Inference RTF measure pure on-device model execution time (excluding VAD, audio decoding, and resampling). Copy and Export include confirmed text.</p></dialog>
+<script src="/static/pcm-worklet.js"></script><script src="/static/app.js"></script>
+</body></html>

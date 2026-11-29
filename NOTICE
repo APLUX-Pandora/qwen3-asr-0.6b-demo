@@ -1,0 +1,39 @@
+Qwen3-ASR-0.6B Demo
+Copyright (c) APLUX
+
+This distribution includes or links against the following third-party components:
+
+1. Qualcomm AI Engine Direct (QNN) and Genie runtime libraries
+   Shipped under sdk/lib/qnn248/ with their accompanying LICENSE.pdf, NOTICE.txt,
+   and QNN_NOTICE.txt.
+
+2. pandora-runtime
+   Shipped as a wheel under sdk/wheels/ under Apache-2.0.
+
+3. OpenSSL (libcrypto)
+   Statically linked for model package decryption under the Apache License 2.0
+   (see LICENSES/Apache-2.0.txt).
+
+4. nlohmann/json
+   Header-only JSON library used in native inference code under the MIT License
+   (see LICENSES/MIT.txt).
+
+5. Hugging Face tokenizers
+   Statically linked tokenizer library under the Apache License 2.0
+   (see LICENSES/Apache-2.0.txt).
+
+6. Example audio assets
+   See examples/assets/ATTRIBUTION.md for per-file source and license attribution
+   (Apache-2.0, CC BY 4.0, and Public Domain).
+
+7. Silero VAD (silero_vad.onnx)
+   Voice activity detection ONNX model from snakers4/silero-vad
+   (https://github.com/snakers4/silero-vad), Copyright (c) 2020-present Silero Team,
+   shipped under examples/assets/ under the MIT License
+   (see LICENSES/Silero-VAD-MIT.txt).
+
+8. Built-in Web Demo media
+   10-minute lecture excerpts, poster frame, 15-second batch speech sample, and
+   7 multilingual speech samples shipped under demo/media/ and demo/static/
+   retain their original open licenses (CC BY 2.0 BE, CC BY-SA 4.0, CC BY 4.0,
+   and Apache-2.0). See docs/MEDIA_ATTRIBUTION.md.
