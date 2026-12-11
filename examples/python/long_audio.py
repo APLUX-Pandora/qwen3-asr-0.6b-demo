@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from pandora_qwen3_asr import ASRModel
+from pandora_qwen3_asr import SUPPORTED_LANGUAGES, ASRModel
 
 DEMO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_DIR = DEMO_ROOT / "models"
@@ -96,7 +96,12 @@ def main() -> None:
             f"({MIN_CHUNK_SEC} <= value <= 18.0)"
         ),
     )
-    parser.add_argument("--language", type=str, default=None, help="Optional forced language")
+    parser.add_argument(
+        "--language",
+        type=str,
+        default=None,
+        help=f"Language: auto (default) or one of: {', '.join(SUPPORTED_LANGUAGES)}",
+    )
     args = parser.parse_args()
 
     if not (MIN_CHUNK_SEC <= args.max_chunk_sec <= 18.0):

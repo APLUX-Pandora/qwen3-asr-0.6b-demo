@@ -179,12 +179,24 @@ def decode_c_str(ptr: int | None) -> str:
     if not ptr:
         return ""
     raw = ctypes.c_char_p(ptr).value
+    if not raw:
+        return ""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise BackendError(f"native SDK returned invalid UTF-8 bytes: {exc}") from exc
+
+
+def decode_c_err_str(ptr: int | None) -> str:
+    if not ptr:
+        return ""
+    raw = ctypes.c_char_p(ptr).value
     return raw.decode("utf-8", errors="replace") if raw else ""
 
 
 def raise_for_status(lib: ctypes.CDLL, status: int, err: PQ3ASRErrorStruct) -> None:
     try:
-        msg = decode_c_str(err.message) or f"native error code {status}"
+        msg = decode_c_err_str(err.message) or f"native error code {status}"
     finally:
         lib.pq3asr_error_free(ctypes.byref(err))
 

@@ -35,6 +35,7 @@ from ._native import (
 from ._runtime import Runtime
 from .errors import (
     ASRError,
+    BackendError,
     ClosedModelError,
     InvalidInputError,
     UnsupportedFeatureError,
@@ -46,36 +47,16 @@ SUPPORTED_LANGUAGES: tuple[str, ...] = (
     "Chinese",
     "English",
     "Cantonese",
-    "Arabic",
-    "German",
-    "French",
-    "Spanish",
-    "Portuguese",
-    "Indonesian",
-    "Italian",
-    "Korean",
-    "Russian",
-    "Thai",
-    "Vietnamese",
     "Japanese",
-    "Turkish",
-    "Hindi",
-    "Malay",
-    "Dutch",
-    "Swedish",
-    "Danish",
-    "Finnish",
-    "Polish",
-    "Czech",
-    "Filipino",
-    "Persian",
-    "Greek",
-    "Romanian",
-    "Hungarian",
-    "Macedonian",
+    "Korean",
+    "French",
+    "German",
+    "Spanish",
 )
 
 _SUPPORTED_LANG_MAP: dict[str, str] = {lang.lower(): lang for lang in SUPPORTED_LANGUAGES}
+_MAX_INT32 = 0x7FFFFFFF
+_MAX_UINT32 = 0xFFFFFFFF
 
 
 @dataclass(frozen=True)
@@ -86,7 +67,10 @@ class TranscriptionResult:
     language: str
     duration_s: float
     finish_reason: str = "stop"
-    is_complete: bool = True
+
+    @property
+    def is_complete(self) -> bool:
+        return self.finish_reason == "stop"
 
 
 @dataclass(frozen=True)
@@ -105,12 +89,15 @@ def _normalize_language(language: str | None) -> str | None:
         raise InvalidInputError(f"language must be str or None, got {type(language).__name__}")
     stripped = language.strip()
     if not stripped:
-        raise InvalidInputError("language must not be empty; pass None for automatic detection")
-    canonical = _SUPPORTED_LANG_MAP.get(stripped.lower())
+        raise InvalidInputError("language must not be empty; pass None or 'auto' for automatic detection")
+    lower = stripped.lower()
+    if lower == "auto":
+        return None
+    canonical = _SUPPORTED_LANG_MAP.get(lower)
     if canonical is None:
+        supported = ", ".join(SUPPORTED_LANGUAGES)
         raise InvalidInputError(
-            f"Unsupported language {language!r}. Pass None for automatic detection or one of "
-            f"the 30 official Qwen3-ASR languages."
+            f"Unsupported language {language!r}. Pass None, 'auto', or one of: {supported}."
         )
     return canonical
 
@@ -151,16 +138,23 @@ def _validate_options(
 
     if channel is None:
         c_channel = -1
-    elif isinstance(channel, bool) or not isinstance(channel, int) or channel < 0:
-        raise InvalidInputError(f"channel must be a non-negative int or None, got {channel!r}")
+    elif isinstance(channel, bool) or not isinstance(channel, int) or channel < 0 or channel > _MAX_INT32:
+        raise InvalidInputError(
+            f"channel must be an int in [0, {_MAX_INT32}] or None, got {channel!r}"
+        )
     else:
         c_channel = channel
 
     if max_new_tokens is None:
         c_max_tokens = 0
-    elif isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or max_new_tokens <= 0:
+    elif (
+        isinstance(max_new_tokens, bool)
+        or not isinstance(max_new_tokens, int)
+        or max_new_tokens <= 0
+        or max_new_tokens > _MAX_UINT32
+    ):
         raise InvalidInputError(
-            f"max_new_tokens must be a positive int or None, got {max_new_tokens!r}"
+            f"max_new_tokens must be an int in [1, {_MAX_UINT32}] or None, got {max_new_tokens!r}"
         )
     else:
         c_max_tokens = max_new_tokens
@@ -252,7 +246,7 @@ class TranscriptionStream:
         self._accum_text: list[str] = []
 
         self._thread = threading.Thread(target=self._run, name="pq3asr-stream", daemon=True)
-        self._thread.start()
+        self._model._register_and_start_stream(self, self._thread)
 
     @property
     def result(self) -> TranscriptionResult | None:
@@ -280,8 +274,14 @@ class TranscriptionStream:
                 def _on_delta(delta_p: bytes | None, lang_p: bytes | None, _user: Any) -> int:
                     if self._cancel.is_set():
                         return 1
-                    delta = delta_p.decode("utf-8", errors="replace") if delta_p else ""
-                    lang = lang_p.decode("utf-8", errors="replace") if lang_p else ""
+                    try:
+                        delta = delta_p.decode("utf-8") if delta_p else ""
+                        lang = lang_p.decode("utf-8") if lang_p else ""
+                    except UnicodeDecodeError as exc:
+                        self._error = BackendError(f"native SDK streamed invalid UTF-8 bytes: {exc}")
+                        self._queue.put(self._error)
+                        self._cancel.set()
+                        return 1
                     if delta:
                         self._accum_text.append(delta)
                         self._queue.put(StreamUpdate(delta=delta, text="".join(self._accum_text), language=lang))
@@ -310,7 +310,6 @@ class TranscriptionStream:
                         language=decode_c_str(c_res.language),
                         duration_s=float(c_res.duration_s),
                         finish_reason=finish_reason,
-                        is_complete=(finish_reason == "stop"),
                     )
                     lib.pq3asr_error_free(ctypes.byref(c_err))
                 elif status == PQ3ASR_ERR_CANCELLED:
@@ -327,6 +326,7 @@ class TranscriptionStream:
         finally:
             if have_res:
                 lib.pq3asr_result_free(ctypes.byref(c_res))
+            self._model._unregister_stream(self)
             self._queue.put(None)
             self._done.set()
 
@@ -373,6 +373,24 @@ class ASRModel:
         self._runtime: Runtime | None = runtime
         self._owns_runtime = owns_runtime
         self._lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._closing = False
+        self._active_streams: set[TranscriptionStream] = set()
+
+    def _register_and_start_stream(self, stream: TranscriptionStream, thread: threading.Thread) -> None:
+        with self._state_lock:
+            if self._closing or self._handle is None:
+                raise ClosedModelError("ASRModel is closed")
+            self._active_streams.add(stream)
+            try:
+                thread.start()
+            except BaseException:
+                self._active_streams.discard(stream)
+                raise
+
+    def _unregister_stream(self, stream: TranscriptionStream) -> None:
+        with self._state_lock:
+            self._active_streams.discard(stream)
 
     @classmethod
     def from_pretrained(cls, model_dir: str | os.PathLike[str], *, runtime: Runtime | None = None) -> ASRModel:
@@ -410,7 +428,7 @@ class ASRModel:
         return cls(lib=lib, handle=handle, runtime=rt, owns_runtime=owns_runtime)
 
     def _require_open(self) -> ctypes.c_void_p:
-        if self._handle is None:
+        if self._closing or self._handle is None:
             raise ClosedModelError("ASRModel is closed")
         return self._handle
 
@@ -466,7 +484,6 @@ class ASRModel:
                     language=decode_c_str(c_res.language),
                     duration_s=float(c_res.duration_s),
                     finish_reason=finish_reason,
-                    is_complete=(finish_reason == "stop"),
                 )
             finally:
                 self._lib.pq3asr_result_free(ctypes.byref(c_res))
@@ -562,7 +579,6 @@ class ASRModel:
                             language=decode_c_str(c_results[i].language),
                             duration_s=float(c_results[i].duration_s),
                             finish_reason=finish_reason,
-                            is_complete=(finish_reason == "stop"),
                         )
                     )
                 return results
@@ -602,6 +618,13 @@ class ASRModel:
         )
 
     def close(self) -> None:
+        with self._state_lock:
+            self._closing = True
+            active_streams = list(self._active_streams)
+
+        for stream in active_streams:
+            stream.close()
+
         with self._lock:
             handle = self._handle
             self._handle = None

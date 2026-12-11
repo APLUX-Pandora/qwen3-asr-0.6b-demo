@@ -32,7 +32,7 @@ python examples/python/transcribe_file.py
 | `--model` | `models` | Model directory |
 | `--audio` | `examples/assets/zh_short.wav` | Input audio file (<= 20 s) |
 | `--stream` | off | Print decoded text incrementally via `transcribe_stream()` |
-| `--language` | `None` | Force one of the 30 official languages instead of auto-detection |
+| `--language` | `None` (`auto`) | Language name or `auto` for automatic detection (see [Reference](#reference)) |
 
 Output (one-shot):
 
@@ -66,7 +66,7 @@ python examples/python/transcribe_batch.py
 | --- | --- | --- |
 | `--model` | `models` | Model directory |
 | `--audio` | `zh_short.wav en_short.wav ja_short.wav yue_short.wav` | One or more input audio files (<= 20 s each, up to 8) |
-| `--language` | `None` | Optional forced language name for the batch |
+| `--language` | `None` (`auto`) | Language name or `auto` for automatic detection (see [Reference](#reference)) |
 
 Output:
 
@@ -91,7 +91,7 @@ python examples/python/long_audio.py
 | `--model` | `models` | Model directory |
 | `--audio` | `examples/assets/long_audio.wav` | Input audio file (any length) |
 | `--max-chunk-sec` | `18.0` | Target chunk length before searching for a low-energy boundary |
-| `--language` | `None` | Optional forced language name |
+| `--language` | `None` (`auto`) | Language name or `auto` for automatic detection (see [Reference](#reference)) |
 
 Output:
 
@@ -118,7 +118,7 @@ python examples/python/transcribe_realtime.py
 | `--model` | `models` | Model directory |
 | `--audio` | `examples/assets/long_audio.wav` | Input audio file |
 | `--vad-model` | `examples/assets/silero_vad.onnx` | Silero VAD ONNX model path |
-| `--language` | `None` | Optional forced language name |
+| `--language` | `None` (`auto`) | Language name or `auto` for automatic detection (see [Reference](#reference)) |
 | `--max-window-sec` | `8.0` | Maximum speech window in seconds before committing |
 | `--preview-interval-sec` | `1.0` | Interval in seconds between preview updates |
 | `--speed` | `1.0` | Playback pacing multiplier (`1.0` = realtime, `0` = no sleep) |
@@ -218,6 +218,16 @@ Text:     Yet these thoughts affected Hester Prynne less with hope than apprehen
 
 ## Reference
 
-Supported values for `language=` (case-insensitive; pass `None` for automatic detection):
+Supported values for `--language` / `language=` (case-insensitive). Omitting `--language` (Python `language=None`) and passing `--language auto` (Python `language="auto"`) both enable automatic language detection:
 
-`Chinese`, `English`, `Cantonese`, `Arabic`, `German`, `French`, `Spanish`, `Portuguese`, `Indonesian`, `Italian`, `Korean`, `Russian`, `Thai`, `Vietnamese`, `Japanese`, `Turkish`, `Hindi`, `Malay`, `Dutch`, `Swedish`, `Danish`, `Finnish`, `Polish`, `Czech`, `Filipino`, `Persian`, `Greek`, `Romanian`, `Hungarian`, `Macedonian`.
+| Value | Mode | Meaning |
+| --- | --- | --- |
+| omitted / `auto` | Auto | Automatic language detection (default) |
+| `Chinese` | Forced | Mandarin Chinese |
+| `English` | Forced | English |
+| `Cantonese` | Forced | Cantonese |
+| `Japanese` | Forced | Japanese |
+| `Korean` | Forced | Korean |
+| `French` | Forced | French |
+| `German` | Forced | German |
+| `Spanish` | Forced | Spanish |

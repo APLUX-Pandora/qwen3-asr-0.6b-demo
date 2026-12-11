@@ -52,7 +52,7 @@ The SDK reads `models.json`, checks that the shared resources and one complete t
 
 | Message or symptom | What to do |
 | --- | --- |
-| `ModelLoadError: no target found for this device SoC` | Download the target folder that matches your device in the [Targets](#targets) table. |
+| `ModelLoadError: no model target for host SoC` | Download the target folder that matches your device in the [Targets](#targets) table. |
 | `BackendError` or LMS authorization error | Run `sudo lms check` and confirm it returns `true`. |
-| `InvalidInputError: audio exceeds maximum duration of 20.0 s` | Split long audio into chunks of 20 seconds or less before calling `transcribe` (see [examples/python/long_audio.py](../examples/python/long_audio.py)). |
+| `InvalidInputError: audio duration (...) exceeds the 20.0 s limit` | Split long audio into chunks of 20 seconds or less before calling `transcribe` (see [examples/python/long_audio.py](../examples/python/long_audio.py)). |
 | `UnsupportedFeatureError` when passing `hotwords` | Qwen3-ASR does not have a dedicated hotwords API; pass domain terms through `prompt=` instead. |

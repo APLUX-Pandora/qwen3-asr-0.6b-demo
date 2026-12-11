@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from pandora_qwen3_asr import ASRModel
+from pandora_qwen3_asr import SUPPORTED_LANGUAGES, ASRModel
 
 DEMO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_DIR = DEMO_ROOT / "models"
@@ -29,7 +29,7 @@ def main() -> None:
         "--language",
         type=str,
         default=None,
-        help="Optional forced language name (default: automatic detection)",
+        help=f"Language: auto (default) or one of: {', '.join(SUPPORTED_LANGUAGES)}",
     )
     args = parser.parse_args()
 

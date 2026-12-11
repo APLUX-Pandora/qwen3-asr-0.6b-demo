@@ -17,6 +17,3 @@ dependencies = [
 package-dir = {"" = "python"}
 packages = ["pandora_qwen3_asr"]
 include-package-data = true
-
-[tool.setuptools.package-data]
-pandora_qwen3_asr = ["lib/*", "include/*"]

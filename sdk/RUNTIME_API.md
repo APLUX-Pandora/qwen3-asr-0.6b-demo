@@ -20,6 +20,9 @@ The recommended CPUs are QCS8625: CPU 2, 3, 7 (`0x8c`); QCS8275: CPU 1, 2, 3 (`0
 | Option | Values |
 | --- | --- |
 | `CpuOptions.affinity` | `"default"`, or a nonempty list of CPU IDs such as `[1, 2, 3]`. The CPUs must exist, be online and be allowed for the process. |
+| `CpuOptions.audio_affinity` | Optional (`None` or `"default"` inherits `affinity`), or a nonempty list of CPU IDs for host audio preprocessing. |
+| `CpuOptions.video_affinity` | Optional (`None` or `"default"` inherits `affinity`), or a nonempty list of CPU IDs for host video preprocessing. |
+| `CpuOptions.vision_affinity` | Optional (`None` or `"default"` inherits `affinity`), or a nonempty list of CPU IDs for host vision/image preprocessing. |
 | `QnnOptions.performance_mode` | One of the performance modes below. |
 | `QnnOptions.priority` | `"low"`, `"normal"`, `"normal_high"` or `"high"`. |
 | `QnnOptions.device_id` | An NPU device ID available on the target, for example `1` for the second NPU on QCS9075. |
@@ -42,6 +45,9 @@ The modes are listed from highest performance to lowest power. The SDK applies t
 | Option | Supported values |
 | --- | --- |
 | `CpuOptions.affinity` | All values above |
+| `CpuOptions.audio_affinity` | All values above (applied to host audio preprocessing) |
+| `CpuOptions.video_affinity` | All values above (validated by Runtime; not used by this audio-only SDK) |
+| `CpuOptions.vision_affinity` | All values above (validated by Runtime; not used by this audio-only SDK) |
 | `QnnOptions.performance_mode` | All values above |
 | `QnnOptions.priority` | All values above |
 | `QnnOptions.device_id` | All values above available on the target device |
@@ -67,6 +73,9 @@ with Runtime(cpu=CpuOptions(affinity=[1, 2, 3]),
 | `soc_id` | Detected SoC ID, or `None` |
 | `cpu_affinity` | Requested affinity |
 | `cpu_mask` | Submitted CPU mask, such as `"0xe0"` |
+| `audio_cpu_affinity`, `audio_cpu_mask` | Audio preprocessing affinity and resolved CPU mask (equals `cpu_mask` when `"default"`) |
+| `video_cpu_affinity`, `video_cpu_mask` | Video preprocessing affinity and resolved CPU mask (equals `cpu_mask` when `"default"`) |
+| `vision_cpu_affinity`, `vision_cpu_mask` | Vision/image preprocessing affinity and resolved CPU mask (equals `cpu_mask` when `"default"`) |
 | `performance_mode`, `priority`, `device_id` | Submitted QNN settings |
 | `rpc_control_latency_us`, `rpc_polling_time_us` | Submitted RPC settings |
 

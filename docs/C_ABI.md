@@ -26,13 +26,13 @@ If `pq3asr_create` fails, `out_model` is set to `NULL`; release `out_err` with `
 | Function | Purpose | Returns |
 | --- | --- | --- |
 | `pq3asr_version()` | Return the SDK version string (`PQ3ASR_VERSION`) | `const char*` |
-| `pq3asr_default_options()` | Return a zero-initialized `pq3asr_options_t` with default values | `pq3asr_options_t` |
+| `pq3asr_default_options()` | Return a `pq3asr_options_t` populated with default values (`language=NULL`, `prompt=NULL`, `channel=-1`, `max_new_tokens=0`) | `pq3asr_options_t` |
 | `pq3asr_create(model_dir, runtime, out_model, out_err)` | Load a model directory using an optional `pandora_runtime_t*` (`NULL` uses defaults) | `pq3asr_status_t` |
 | `pq3asr_destroy(model)` | Destroy a model handle (`NULL` is a no-op) | `void` |
 | `pq3asr_transcribe(model, pcm, num_frames, sample_rate, num_channels, opts, out_result, out_err)` | Transcribe interleaved `float32` PCM audio (<= 20 s) | `pq3asr_status_t` |
 | `pq3asr_transcribe_batch(model, inputs, num_inputs, opts, out_results, out_err)` | Sequential convenience API: transcribe 1–`PQ3ASR_MAX_BATCH_SIZE` (8) `pq3asr_audio_input_t` clips (<= 20 s each) one by one in the same session (does not increase throughput); `opts` applies to every item; fails the whole batch if any item is invalid. `out_results` must be a caller-allocated array of `num_inputs` `pq3asr_result_t`; on `PQ3ASR_OK` call `pq3asr_result_free` on each element; on error no element needs freeing | `pq3asr_status_t` |
 | `pq3asr_transcribe_stream(model, pcm, num_frames, sample_rate, num_channels, opts, cb, user_data, out_result, out_err)` | Transcribe with incremental decoded-text callback (`cb` returns `0` to continue, non-zero to cancel) | `pq3asr_status_t` |
-| `pq3asr_supported_languages(out_count)` | Return static array of the 30 official language names | `const char* const*` |
+| `pq3asr_supported_languages(out_count)` | Return static array of the 8 tested language names | `const char* const*` |
 | `pq3asr_result_free(result)` | Free strings allocated inside `pq3asr_result_t` | `void` |
 | `pq3asr_error_free(err)` | Free the message string inside `pq3asr_error_t` | `void` |
 
@@ -53,7 +53,7 @@ If `pq3asr_create` fails, `out_model` is set to `NULL`; release `out_err` with `
 
 Input buffers (`pcm`, `inputs[i].pcm`, `opts->language`, `opts->prompt`) are borrowed only for the duration of the call; in `pq3asr_transcribe_batch`, `opts` applies to every item in `inputs`. Output strings in `pq3asr_result_t` (`text`, `language`, `finish_reason`: `"stop"`, `"length"`, or `"cancelled"`) and `pq3asr_error_t` (`message`) are owned by the caller and must be freed with `pq3asr_result_free` and `pq3asr_error_free`. For `pq3asr_transcribe_batch`, `out_results` must be a caller-allocated array of `num_inputs` `pq3asr_result_t` entries: on `PQ3ASR_OK`, call `pq3asr_result_free(&out_results[i])` for each `i` in `0 .. num_inputs - 1`; on error, the library frees any partial allocations so no element of `out_results` needs freeing (free only `out_err`). Strings returned by `pq3asr_version` and `pq3asr_supported_languages` have static lifetime and must not be freed.
 
-Do not call `pq3asr_transcribe`, `pq3asr_transcribe_batch`, `pq3asr_transcribe_stream`, and `pq3asr_destroy` concurrently on the same `pq3asr_model_t*` handle without external synchronization. The stream callback runs synchronously on the calling thread's worker context; do not re-enter the model handle from inside the callback.
+Do not call `pq3asr_transcribe`, `pq3asr_transcribe_batch`, `pq3asr_transcribe_stream`, and `pq3asr_destroy` concurrently on the same `pq3asr_model_t*` handle without external synchronization. The stream callback runs synchronously on the Runtime worker thread while the call is in flight; do not re-enter the model handle from inside the callback.
 
 ## Example
 

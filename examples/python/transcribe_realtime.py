@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 import soundfile as sf
-from pandora_qwen3_asr import ASRModel
+from pandora_qwen3_asr import SUPPORTED_LANGUAGES, ASRModel
 
 DEMO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_DIR = DEMO_ROOT / "models"
@@ -30,17 +30,48 @@ VAD_FRAME_SAMPLES = 512  # 32 ms at 16 kHz (Silero VAD v5)
 VAD_CONTEXT_SAMPLES = 64
 
 
-def _to_mono_16k(wav: np.ndarray, sr: int) -> np.ndarray:
-    """Convert waveform to mono float32 at 16 kHz for VAD and ASR."""
+def _to_mono_16k(wav: np.ndarray, sr: int, channel: int | None = None) -> np.ndarray:
+    """Convert waveform to mono float32 at 16 kHz with anti-aliased Kaiser-sinc resampling."""
     arr = np.asarray(wav, dtype=np.float32)
-    if arr.ndim > 1:
-        arr = np.mean(arr, axis=-1).astype(np.float32)
+    if arr.ndim == 2:
+        num_ch = int(arr.shape[1])
+        if channel is not None:
+            if channel < 0 or channel >= num_ch:
+                raise ValueError(f"channel {channel} out of range for {num_ch}-channel audio")
+            arr = arr[:, channel]
+        elif num_ch == 1:
+            arr = arr[:, 0]
+        elif num_ch == 2:
+            arr = 0.5 * (arr[:, 0] + arr[:, 1])
+        else:
+            raise ValueError(
+                f"audio has {num_ch} channels; pass an explicit channel index for >2 channels"
+            )
+    elif arr.ndim != 1:
+        raise ValueError(f"expected 1D or 2D audio array, got shape {arr.shape}")
     if sr == VAD_SAMPLE_RATE or arr.size == 0:
         return np.ascontiguousarray(arr, dtype=np.float32)
-    out_len = max(1, round(arr.shape[0] * VAD_SAMPLE_RATE / float(sr)))
-    x_old = np.linspace(0.0, 1.0, num=arr.shape[0], endpoint=False)
-    x_new = np.linspace(0.0, 1.0, num=out_len, endpoint=False)
-    return np.ascontiguousarray(np.interp(x_new, x_old, arr).astype(np.float32))
+    ratio = VAD_SAMPLE_RATE / float(sr)
+    out_len = max(1, round(arr.shape[0] * ratio))
+    cutoff = min(1.0, ratio)
+    half_width = max(16, int(np.ceil(16.0 / cutoff)))
+    centers = np.arange(out_len, dtype=np.float64) / ratio
+    base = np.floor(centers).astype(np.int64)
+    offsets = np.arange(-half_width, half_width + 1, dtype=np.int64)
+    idx = base[:, None] + offsets[None, :]
+    valid = (idx >= 0) & (idx < arr.shape[0])
+    safe_idx = np.clip(idx, 0, arr.shape[0] - 1)
+    dx = centers[:, None] - idx
+    kernel = np.sinc(dx * cutoff) * cutoff
+    win = np.where(
+        np.abs(dx) <= half_width,
+        np.i0(8.6 * np.sqrt(np.maximum(0.0, 1.0 - (dx / half_width) ** 2))) / np.i0(8.6),
+        0.0,
+    )
+    weights = np.where(valid, kernel * win, 0.0)
+    wsum = np.sum(weights, axis=1)
+    out = np.sum(arr[safe_idx] * weights, axis=1) / np.where(wsum > 1e-12, wsum, 1.0)
+    return np.ascontiguousarray(out.astype(np.float32))
 
 
 class SileroVAD:
@@ -81,7 +112,12 @@ def main() -> None:
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL_DIR, help="ASR model directory")
     parser.add_argument("--audio", type=Path, default=DEFAULT_AUDIO, help="Input audio file")
     parser.add_argument("--vad-model", type=Path, default=DEFAULT_VAD_MODEL, help="Silero VAD ONNX model")
-    parser.add_argument("--language", type=str, default=None, help="Optional forced language name")
+    parser.add_argument(
+        "--language",
+        type=str,
+        default=None,
+        help=f"Language: auto (default) or one of: {', '.join(SUPPORTED_LANGUAGES)}",
+    )
     parser.add_argument(
         "--max-window-sec",
         type=float,

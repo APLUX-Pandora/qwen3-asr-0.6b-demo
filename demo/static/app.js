@@ -640,14 +640,15 @@ audioPlayer.onerror = () => {
 };
 
 window.addEventListener?.('pagehide', () => {
-  if (mediaMode !== 'mic') return;
   pendingMicrophone = null;
-  if (sid) {
+  clearTimeout(seekTimer); seekingSession = false;
+  if (sid && active) {
     const body = JSON.stringify({sid, action: 'stop'});
     if (!navigator.sendBeacon?.('/api/control', body)) {
       fetch('/api/control', {method: 'POST', body, keepalive: true}).catch(() => {});
     }
   }
+  if (mediaMode !== 'mic') quietPause();
   active = paused = capturing = false;
   ++epoch;
   releaseMicrophone();
