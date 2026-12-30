@@ -5,7 +5,7 @@
   <a href="https://github.com/APLUX-Pandora/qwen3-asr-0.6b-demo"><img src="https://img.shields.io/badge/GitHub-QWEN3--ASR--0.6B-000000?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=555555" alt="GitHub: Qwen3-ASR-0.6B"></a>
 </p>
 
-Multilingual automatic speech recognition on Qualcomm NPU.
+Multilingual automatic speech recognition on Qualcomm NPU (PNPU).
 
 Based on [Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B).
 
@@ -26,7 +26,7 @@ cd qwen3-asr-0.6b-demo
 
 ### Prepare the device
 
-Use a compatible Linux device with Aidlux LMS and the required drivers, DSP firmware and BSP/FastRPC support. The SDK includes its QNN runtime libraries; no separate QNN installation or path configuration is required.
+Use a compatible Linux device with Aidlux LMS and the required drivers, DSP firmware and BSP/FastRPC support. The SDK includes its PNPU runtime libraries; no separate runtime installation or path configuration is required.
 
 Check the activation:
 
@@ -39,7 +39,7 @@ Continue only when it returns true.
 Install the system packages the Demo needs:
 
 ```bash
-sudo apt install libsndfile1 python3-venv
+sudo apt install python3-venv
 ```
 
 ### Install the Demo and SDK
@@ -56,19 +56,27 @@ This installs the SDK, the Web Demo and the Hugging Face CLI. To use only the SD
 
 ## 2. Get the model
 
-Download the shared files and one device target. The commands below use QCS8550; for another device, use the folder in the [targets table](docs/MODEL_SETUP.md#targets).
+A single encrypted `.pnpu` model package works across all supported devices; see [Model setup](docs/MODEL_SETUP.md) for details.
 
 For a private model, run `hf auth login` first.
 
+| Variant | LM file | Audio encoder (`mmproj`) |
+| --- | --- | --- |
+| Q4_K_M | `targets/pnpu/Qwen3-ASR-0.6B-Q4_K_M.pnpu` | `targets/pnpu/mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu` |
+
 ```bash
-hf download APLUX-Pandora/Qwen3-ASR-0.6B --local-dir models --exclude "targets/*" --exclude "media/*" --exclude README.md --exclude .gitattributes
-hf download APLUX-Pandora/Qwen3-ASR-0.6B --local-dir models --include "targets/qcs8550_qnn248/*"
+hf download APLUX-Pandora/Qwen3-ASR-0.6B --local-dir models \
+  --include "targets/pnpu/Qwen3-ASR-0.6B-Q4_K_M.pnpu" \
+  --include "targets/pnpu/mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu"
 ```
 
 ## 3. Run the Web Demo
 
 ```bash
-bash demo/run.sh --port 8000
+bash demo/run.sh \
+  --model-file models/targets/pnpu/Qwen3-ASR-0.6B-Q4_K_M.pnpu \
+  --mmproj-file models/targets/pnpu/mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu \
+  --port 8000
 ```
 
 Open `http://<device-ip>:8000/` to use **Live** (`/`), **Multilingual** (`/multilingual`), and **Batch** (`/batch`) transcription tabs. Stop it with `Ctrl+C`. See the [Web Demo guide](demo/README.md).
@@ -80,7 +88,10 @@ In the same environment, from the Demo root:
 ```python
 from pandora_qwen3_asr import ASRModel
 
-with ASRModel.from_pretrained("models") as model:
+with ASRModel.from_pretrained(
+    "models/targets/pnpu/Qwen3-ASR-0.6B-Q4_K_M.pnpu",
+    mmproj_file="models/targets/pnpu/mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu",
+) as model:
     result = model.transcribe("examples/assets/zh_short.wav")
     print(result.text, result.finish_reason)
 ```

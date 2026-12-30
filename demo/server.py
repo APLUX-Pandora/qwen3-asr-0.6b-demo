@@ -8,7 +8,6 @@ import base64
 import binascii
 import json
 import math
-import os
 import re
 import secrets
 import threading
@@ -370,68 +369,294 @@ class Playback:
                 self.batches[job] = (code, response)
                 self.batch_active = False
 
+    def _is_pnpu(self) -> bool:
+        return getattr(self.engine, "backend", None) == "pnpu"
+
     def worker(self):
         segmenter = None
-        while True:
+        pnpu_stream = None
+        pnpu_options: dict | None = None
+        pnpu_committed = ""
+        pnpu_last_text = ""
+        pnpu_seg_start = 0.0
+        pnpu_processed_s = 0.0
+
+        def close_pnpu_stream():
+            nonlocal pnpu_stream
+            if pnpu_stream is not None:
+                try:
+                    pnpu_stream.close()
+                except Exception:
+                    pass
+                pnpu_stream = None
+
+        def open_pnpu_stream(options: dict | None):
+            nonlocal pnpu_stream, pnpu_committed, pnpu_last_text, pnpu_seg_start
+            close_pnpu_stream()
             with self.cv:
-                self.cv.wait_for(lambda: self.jobs or self.closed)
-                if self.closed:
+                effective_language = self.locked_language
+            chunk_s = float((options or {}).get("refresh_s", DEFAULT_REFRESH_S))
+            with self.engine_lock:
+                pnpu_stream = self.engine.create_stream(
+                    sample_rate=SR,
+                    language=effective_language,
+                    chunk_size_sec=chunk_s,
+                )
+            pnpu_committed = ""
+            pnpu_last_text = ""
+            pnpu_seg_start = pnpu_processed_s
+
+        def apply_pnpu_update(
+            sid: str,
+            *,
+            text: str,
+            committed_text: str,
+            detected_lang: str,
+            elapsed: float,
+            audio_s: float,
+            is_final: bool,
+            reason: str,
+            finish_reason: str = "stop",
+            cap_hit: bool = False,
+            count_inference: bool = True,
+        ):
+            nonlocal pnpu_committed, pnpu_last_text, pnpu_seg_start
+            full_text = text.strip()
+            committed = committed_text.strip()
+            with self.cv:
+                if sid != self.sid or self.closed or self.state["model_status"] != "ready":
                     return
-                sid, action, data = self.jobs.popleft()
-                if sid != self.sid:
-                    continue
-            try:
-                if action == "batch":
-                    self.run_batch(*data)
-                elif action == "reload":
-                    with self.engine_lock:
-                        if self.engine is not None:
-                            self.engine.close()
-                            self.engine = None
-                        self.engine = self.model_factory()
-                    segmenter = None
-                    with self.cv:
-                        self.state.update(
-                            state="ready",
-                            error=None,
-                            model_error=None,
-                            model_status="ready",
-                        )
-                        self.changed()
-                elif action == "start":
-                    segmenter = Segmenter(self.vad, max_s=self.max_window_s, **data)
-                elif action == "audio":
-                    for request in segmenter.push(data):
-                        self.recognize(sid, request)
-                    with self.cv:
-                        if sid == self.sid:
-                            self.state["pending_s"] = max(
-                                0.0,
-                                self.state["pending_s"] - len(data) / SR,
-                            )
-                            self.state["processed_s"] += len(data) / SR
-                            self.state["speech_probability"] = segmenter.probability
-                            self.changed()
-                elif action in ("pause", "end", "stop"):
-                    for request in segmenter.flush(action):
-                        self.recognize(sid, request)
-                    with self.cv:
-                        if sid == self.sid and self.state["model_status"] == "ready":
-                            self.state["state"] = {
-                                "pause": "paused",
-                                "end": "done",
-                                "stop": "stopped",
-                            }[action]
-                            self.changed()
-                elif action == "resume":
-                    with self.cv:
-                        if sid == self.sid and self.state["model_status"] == "ready":
-                            self.state["state"] = "running"
-                            self.changed()
-            except Exception as error:
+                if (
+                    self.language_mode == "auto"
+                    and self.locked_language is None
+                    and detected_lang in _SUPPORTED_LANG_SET
+                    and (is_final or committed)
+                    and full_text
+                ):
+                    self.locked_language = detected_lang
+                    self.state["locked_language"] = detected_lang
+                if detected_lang:
+                    self.state["detected_language"] = detected_lang
+
+                lang_val = detected_lang or self.locked_language or ""
+                offset = self.state["offset_s"]
+                if count_inference:
+                    self.state["inferences"] += 1
+                    self.state["compute_s"] += elapsed
+                    self.state["audio_compute_s"] += audio_s
+                    self.state["last_compute_s"] = elapsed
+                    self.state["last_audio_s"] = audio_s
+                if full_text and self.state["first_text_s"] is None:
+                    self.state["first_text_s"] = time.monotonic() - self.started
+
+                if is_final:
+                    final_tail = full_text
+                    if pnpu_committed and full_text.startswith(pnpu_committed):
+                        final_tail = full_text[len(pnpu_committed) :].strip()
+                    elif pnpu_committed and full_text == pnpu_committed:
+                        final_tail = ""
+                    if final_tail or cap_hit:
+                        item = {
+                            "start": offset + pnpu_seg_start,
+                            "end": offset + pnpu_processed_s,
+                            "text": final_tail,
+                            "language": lang_val,
+                            "reason": reason,
+                            "cap_hit": cap_hit,
+                            "finish_reason": finish_reason,
+                            "compute_s": elapsed,
+                            "audio_s": audio_s,
+                            "rtf": elapsed / audio_s if audio_s > 0 else 0.0,
+                            "overlap_trimmed_chars": 0,
+                        }
+                        self.state["segments"] = self.state["segments"] + [item]
+                    self.state["partial"] = None
+                    pnpu_committed = full_text
+                    pnpu_last_text = full_text
+                    pnpu_seg_start = pnpu_processed_s
+                else:
+                    if committed and committed != pnpu_committed:
+                        if pnpu_committed and committed.startswith(pnpu_committed):
+                            new_seg_text = committed[len(pnpu_committed) :].strip()
+                        else:
+                            new_seg_text = committed
+                        if new_seg_text:
+                            seg_item = {
+                                "start": offset + pnpu_seg_start,
+                                "end": offset + pnpu_processed_s,
+                                "text": new_seg_text,
+                                "language": lang_val,
+                                "reason": "commit",
+                                "cap_hit": False,
+                                "finish_reason": "stop",
+                                "compute_s": elapsed,
+                                "audio_s": audio_s,
+                                "rtf": elapsed / audio_s if audio_s > 0 else 0.0,
+                                "overlap_trimmed_chars": 0,
+                            }
+                            self.state["segments"] = self.state["segments"] + [seg_item]
+                        pnpu_committed = committed
+                        pnpu_seg_start = pnpu_processed_s
+
+                    if committed and full_text.startswith(committed):
+                        tail = full_text[len(committed) :].strip()
+                    elif committed:
+                        tail = ""
+                    else:
+                        tail = full_text
+
+                    if tail:
+                        self.state["partial"] = {
+                            "start": offset + pnpu_seg_start,
+                            "end": offset + pnpu_processed_s,
+                            "text": tail,
+                            "language": lang_val,
+                            "reason": reason,
+                            "cap_hit": False,
+                            "finish_reason": "stop",
+                            "compute_s": elapsed,
+                            "audio_s": audio_s,
+                            "rtf": elapsed / audio_s if audio_s > 0 else 0.0,
+                            "overlap_trimmed_chars": 0,
+                        }
+                    else:
+                        self.state["partial"] = None
+                    pnpu_last_text = full_text
+                self.changed()
+
+        try:
+            while True:
                 with self.cv:
-                    if sid == self.sid and self.state["model_status"] != "failed":
-                        self.model_failed(error)
+                    self.cv.wait_for(lambda: self.jobs or self.closed)
+                    if self.closed:
+                        return
+                    sid, action, data = self.jobs.popleft()
+                    if sid != self.sid:
+                        continue
+                try:
+                    if action == "batch":
+                        self.run_batch(*data)
+                    elif action == "reload":
+                        close_pnpu_stream()
+                        with self.engine_lock:
+                            if self.engine is not None:
+                                self.engine.close()
+                                self.engine = None
+                            self.engine = self.model_factory()
+                        segmenter = None
+                        with self.cv:
+                            self.state.update(
+                                state="ready",
+                                error=None,
+                                model_error=None,
+                                model_status="ready",
+                            )
+                            self.changed()
+                    elif action == "start":
+                        close_pnpu_stream()
+                        pnpu_options = data
+                        pnpu_processed_s = 0.0
+                        if self._is_pnpu():
+                            segmenter = None
+                            open_pnpu_stream(data)
+                        else:
+                            segmenter = Segmenter(self.vad, max_s=self.max_window_s, **data)
+                    elif action == "audio":
+                        if pnpu_stream is not None:
+                            chunk_s = len(data) / SR
+                            t0 = time.monotonic()
+                            with self.engine_lock:
+                                update = pnpu_stream.feed(data)
+                            elapsed = time.monotonic() - t0
+                            pnpu_processed_s += chunk_s
+                            with self.cv:
+                                if sid == self.sid:
+                                    self.state["pending_s"] = max(
+                                        0.0,
+                                        self.state["pending_s"] - chunk_s,
+                                    )
+                                    self.state["processed_s"] += chunk_s
+                                    self.state["speech_probability"] = 1.0 if update.text else 0.0
+                            text_changed = (
+                                bool(update.delta)
+                                or update.text.strip() != pnpu_last_text
+                                or update.committed_text.strip() != pnpu_committed
+                            )
+                            if text_changed or elapsed >= 0.02:
+                                apply_pnpu_update(
+                                    sid,
+                                    text=update.text,
+                                    committed_text=update.committed_text,
+                                    detected_lang=(update.language or "").strip(),
+                                    elapsed=elapsed,
+                                    audio_s=chunk_s,
+                                    is_final=False,
+                                    reason="stream",
+                                    count_inference=text_changed or elapsed >= 0.02,
+                                )
+                            else:
+                                with self.cv:
+                                    if sid == self.sid:
+                                        self.changed()
+                        elif segmenter is not None:
+                            for request in segmenter.push(data):
+                                self.recognize(sid, request)
+                            with self.cv:
+                                if sid == self.sid:
+                                    self.state["pending_s"] = max(
+                                        0.0,
+                                        self.state["pending_s"] - len(data) / SR,
+                                    )
+                                    self.state["processed_s"] += len(data) / SR
+                                    self.state["speech_probability"] = segmenter.probability
+                                    self.changed()
+                    elif action in ("pause", "end", "stop"):
+                        if pnpu_stream is not None:
+                            t0 = time.monotonic()
+                            try:
+                                with self.engine_lock:
+                                    result = pnpu_stream.finish()
+                                elapsed = time.monotonic() - t0
+                                apply_pnpu_update(
+                                    sid,
+                                    text=result.text,
+                                    committed_text=result.text,
+                                    detected_lang=(result.language or "").strip(),
+                                    elapsed=elapsed,
+                                    audio_s=max(0.0, pnpu_processed_s - pnpu_seg_start),
+                                    is_final=True,
+                                    reason=action,
+                                    finish_reason=result.finish_reason,
+                                    cap_hit=not result.is_complete,
+                                    count_inference=True,
+                                )
+                            finally:
+                                close_pnpu_stream()
+                        elif segmenter is not None:
+                            for request in segmenter.flush(action):
+                                self.recognize(sid, request)
+                        with self.cv:
+                            if sid == self.sid and self.state["model_status"] == "ready":
+                                self.state["state"] = {
+                                    "pause": "paused",
+                                    "end": "done",
+                                    "stop": "stopped",
+                                }[action]
+                                self.changed()
+                    elif action == "resume":
+                        if self._is_pnpu() and pnpu_stream is None:
+                            open_pnpu_stream(pnpu_options)
+                        with self.cv:
+                            if sid == self.sid and self.state["model_status"] == "ready":
+                                self.state["state"] = "running"
+                                self.changed()
+                except Exception as error:
+                    close_pnpu_stream()
+                    with self.cv:
+                        if sid == self.sid and self.state["model_status"] != "failed":
+                            self.model_failed(error)
+        finally:
+            close_pnpu_stream()
 
     def close(self):
         with self.cv:
@@ -804,28 +1029,30 @@ class Server(ThreadingHTTPServer):
     block_on_close = True
 
 
-def _resolve_model_dir(model_arg: str | None) -> Path:
-    candidate = Path(model_arg or os.environ.get("PQ3ASR_MODEL_DIR") or (ROOT / "models"))
-    if not candidate.is_dir():
-        raise FileNotFoundError(
-            f"Model directory not found: {candidate}. "
-            "Follow README.md to download the model before starting the Web Demo."
-        )
-    if not (candidate / "models.json").is_file():
-        raise FileNotFoundError(f"models.json not found in model directory: {candidate}")
-    return candidate
-
-
 def main():
     parser = argparse.ArgumentParser(description="Qwen3-ASR-0.6B Web Demo server")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument(
-        "--model",
-        "--models",
-        dest="model",
-        default=None,
-        help="Model directory containing models.json (default: models)",
+        "--model-file",
+        required=True,
+        help="Encrypted .pnpu LM model file (e.g. models/targets/pnpu/Qwen3-ASR-0.6B-Q4_K_M.pnpu)",
+    )
+    parser.add_argument(
+        "--mmproj-file",
+        required=True,
+        help="Encrypted .pnpu audio encoder file (e.g. models/targets/pnpu/mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu)",
+    )
+    parser.add_argument(
+        "--load-threads",
+        type=int,
+        default=3,
+        help="Parallel initialization threads for PNPU backend (default: 3)",
+    )
+    parser.add_argument(
+        "--no-async-init",
+        action="store_true",
+        help="Disable parallel PNPU initialization (serial init)",
     )
     parser.add_argument(
         "--vad-model",
@@ -857,18 +1084,27 @@ def main():
         preview_policy(args.initial_s, args.refresh_s, args.max_window_s)
     except ValueError as error:
         parser.error(str(error))
-    try:
-        model_dir = _resolve_model_dir(args.model)
-    except FileNotFoundError as error:
-        parser.error(str(error))
+    model_file = Path(args.model_file)
+    mmproj_file = Path(args.mmproj_file)
+    if not model_file.is_file():
+        parser.error(f"Model file not found: {model_file}")
+    if not mmproj_file.is_file():
+        parser.error(f"Audio encoder file not found: {mmproj_file}")
+    print(f"Backend: pnpu | LM: {model_file} | Audio encoder: {mmproj_file}", flush=True)
 
-    print(f"Model directory: {model_dir}", flush=True)
+    def make_model():
+        return ASRModel.from_pretrained(
+            model_file,
+            mmproj_file=mmproj_file,
+            async_init=not args.no_async_init,
+            load_threads=args.load_threads,
+        )
 
     def serve(stopping):
         vad_path = Path(args.vad_model) if args.vad_model else ROOT / "examples/assets/silero_vad.onnx"
         vad = SileroVad(vad_path)
         batch_audio = load_batch_audio()
-        with ASRModel.from_pretrained(model_dir) as engine:
+        with make_model() as engine:
             if stopping.is_set():
                 return
             app = Playback(
@@ -877,7 +1113,7 @@ def main():
                 args.initial_s,
                 args.refresh_s,
                 max_window_s=args.max_window_s,
-                model_factory=lambda: ASRModel.from_pretrained(model_dir),
+                model_factory=make_model,
             )
             server = None
             http = None

@@ -4,30 +4,36 @@
 
 - A compatible Linux device with Aidlux LMS (`sudo lms check` returns true), drivers, DSP firmware and BSP/FastRPC support.
 - Python 3.10–3.12 in the Demo environment (see [Install](../README.md#1-install)).
-- The SDK includes its QNN runtime libraries. Do not install QNN separately or set QNN paths.
-- System package `libsndfile1` for audio file decoding.
+- The SDK includes its PNPU runtime libraries. Do not install separate NPU runtimes or configure custom library paths.
 
 ## Targets
 
-Pick the folder for your device's SoC:
+A single universal encrypted `.pnpu` model pair runs across all supported Qualcomm SoCs below (not supported on QCS6490):
 
 | SoC | Target folder |
 | --- | --- |
-| QCS8550 | `qcs8550_qnn248` |
-| QCS9075 | `qcs9075_qnn248` |
-| QCS8625 | `qcs8625_qnn248` |
-| QCS8275 | `qcs8275_qnn248` |
+| QCS8550 | `targets/pnpu/` |
+| QCS9075 | `targets/pnpu/` |
+| QCS8625 | `targets/pnpu/` |
+| QCS8275 | `targets/pnpu/` |
+
+Available model pair under `targets/pnpu/` in `APLUX-Pandora/Qwen3-ASR-0.6B`:
+
+| Variant | LM file | Audio encoder (`mmproj`) |
+| --- | --- | --- |
+| Q4_K_M | `targets/pnpu/Qwen3-ASR-0.6B-Q4_K_M.pnpu` | `targets/pnpu/mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu` |
 
 ## Download
 
-From the Demo root, in the activated environment, download the shared resources once and then one target:
+From the Demo root, in the activated environment, download the `Q4_K_M` LM and `Q8_0` audio encoder:
 
 ```bash
-hf download APLUX-Pandora/Qwen3-ASR-0.6B --local-dir models --exclude "targets/*" --exclude "media/*" --exclude README.md --exclude .gitattributes
-hf download APLUX-Pandora/Qwen3-ASR-0.6B --local-dir models --include "targets/<target-folder>/*"
+hf download APLUX-Pandora/Qwen3-ASR-0.6B --local-dir models \
+  --include "targets/pnpu/Qwen3-ASR-0.6B-Q4_K_M.pnpu" \
+  --include "targets/pnpu/mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu"
 ```
 
-Run `hf auth login` first if the repository is private. Keep one target per model folder: to switch devices, move the old `targets/` folder out or download into a new folder.
+Run `hf auth login` first if the repository is private. `hf download` verifies each file's checksum automatically.
 
 ## Folder layout
 
@@ -35,24 +41,19 @@ After the download, `models/` looks like this:
 
 ```text
 models/
-├── models.json
-├── tokenizer.json
-├── embedding.bin
-├── prefix/
-│   └── kv-cache.primary.qnn-htp
 └── targets/
-    └── <target-folder>/
-        ├── audio_encoder.bin.aidem
-        └── decoder.bin.aidem
+    └── pnpu/
+        ├── Qwen3-ASR-0.6B-Q4_K_M.pnpu
+        └── mmproj-Qwen3-ASR-0.6B-Q8_0.pnpu
 ```
 
-The SDK reads `models.json`, checks that the shared resources and one complete target are present, and reports what is missing. `hf download` verifies each large file's checksum.
+The PNPU runtime uses 100% encrypted `.pnpu` packages verified at load time with live Aidlux LMS authorization. Unencrypted model files, tampered headers, and downgraded packages are rejected with `InputError`. Pass explicit file paths (`--model-file` and `--mmproj-file` in CLI and Web Demo, or `model_file` and `mmproj_file=` in Python).
 
 ## Troubleshooting
 
 | Message or symptom | What to do |
 | --- | --- |
-| `ModelLoadError: no model target for host SoC` | Download the target folder that matches your device in the [Targets](#targets) table. |
-| `BackendError` or LMS authorization error | Run `sudo lms check` and confirm it returns `true`. |
-| `InvalidInputError: audio duration (...) exceeds the 20.0 s limit` | Split long audio into chunks of 20 seconds or less before calling `transcribe` (see [examples/python/long_audio.py](../examples/python/long_audio.py)). |
+| `InputError: model_file not found` or `is not a valid encrypted .pnpu package` | Confirm you downloaded both `.pnpu` files from `APLUX-Pandora/Qwen3-ASR-0.6B` under `targets/pnpu/` and passed their exact paths. |
+| `ModelLoadError` or `BackendError` (LMS authorization error) | Run `sudo lms check` and confirm it returns `true`. |
+| `InputError: audio exceeds maximum duration of 180.0 s` | Use `model.create_stream()` for unlimited continuous streaming (see [examples/python/05_long_audio.py](../examples/python/05_long_audio.py)). |
 | `UnsupportedFeatureError` when passing `hotwords` | Qwen3-ASR does not have a dedicated hotwords API; pass domain terms through `prompt=` instead. |

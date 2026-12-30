@@ -4,16 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pandora-qwen3-asr"
-version = "1.0.0"
-description = "Qwen3-ASR 0.6B speech recognition SDK for Qualcomm NPU"
+version = "2.0.0"
+description = "Qwen3-ASR 0.6B speech recognition SDK for Qualcomm NPU (PNPU)"
 requires-python = ">=3.10"
 dependencies = [
-  "pandora-runtime>=1.2.0,<2.0",
+  "pandora-runtime>=1.5.0,<2.0",
   "numpy>=1.24",
-  "soundfile>=0.12",
 ]
 
 [tool.setuptools]
 package-dir = {"" = "python"}
 packages = ["pandora_qwen3_asr"]
 include-package-data = true
+
+[tool.setuptools.package-data]
+pandora_qwen3_asr = ["lib/*", "lib/pnpu/*", "include/*"]

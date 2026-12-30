@@ -6,20 +6,23 @@ class ASRError(Exception):
     """Base error raised by the Qwen3-ASR SDK."""
 
 
-class InvalidInputError(ASRError, ValueError):
-    """Raised when input audio, language, prompt, or options are invalid."""
+class InputError(ASRError, ValueError):
+    """Raised when input audio, model files, language, prompt, or options are invalid."""
+
+
+InvalidInputError = InputError
 
 
 class UnsupportedFeatureError(ASRError):
-    """Raised when a caller requests a feature not supported by Qwen3-ASR (e.g. hotwords)."""
+    """Raised when a caller requests a feature not supported by Qwen3-ASR."""
 
 
 class ModelLoadError(ASRError):
-    """Raised when a model directory cannot be loaded or does not match the device SoC."""
+    """Raised when the PNPU runtime or authorization fails while loading a model."""
 
 
 class BackendError(ASRError):
-    """Raised when the QNN or Genie backend fails during inference."""
+    """Raised when the PNPU backend fails during inference."""
 
 
 class ClosedModelError(ASRError):
@@ -30,6 +33,7 @@ __all__ = [
     "ASRError",
     "BackendError",
     "ClosedModelError",
+    "InputError",
     "InvalidInputError",
     "ModelLoadError",
     "UnsupportedFeatureError",

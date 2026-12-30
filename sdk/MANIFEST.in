@@ -5,4 +5,5 @@ include SHA256SUMS
 recursive-include wheels pandora_runtime-*.whl
 recursive-include include *.h
 recursive-include lib *
+recursive-include lib/pnpu *
 recursive-include python *.py
